@@ -261,7 +261,7 @@ ex:sensor ex:measuredProperty ex:temperature ;
     ex:value "280.6"^^xsd:decimal .
 ```
 
-We call this an *RDF Message Stream*. A Jelly parser can unpack this and process the messages one by one. The best part is that the compression (explained [above](#how-does-it-work--encoding)) is applied **across the entire stream**. So, if an IRI appears in message 1, and then again in message 2, we will have to write it only once. This is very effective for data with repeating patterns, like IoT measurements, nanopublications, encyclopedic entries, or maps (cartography).
+We call this an *RDF Message Stream*. A Jelly parser can unpack this and process the messages one by one. The best part is that the compression (explained [above](#how-does-it-work-encoding)) is applied **across the entire stream**. So, if an IRI appears in message 1, and then again in message 2, we will have to write it only once. This is very effective for data with repeating patterns, like IoT measurements, nanopublications, encyclopedic entries, or maps (cartography).
 
 !!! note
 
@@ -410,7 +410,11 @@ There are use cases where it's hard to guarantee strict ordering of messages, su
 - **Use a "frame ID" to keep track of the order**: If you can't guarantee the order of the frames, you can add a "frame ID" to each frame, which will allow the consumer to reorder the frames before processing them. This strategy is useful in high-throughput scenarios, where you can't guarantee the order of the frames. You will need to modify the consumer to reorder the frames before processing them. However, handling failures in this scenario may be complicated.
 - **Use partitions that are guaranteed to be in-order**: If you can't guarantee the order of the frames, you can use partitions that are guaranteed to be in-order (e.g., Kafka partitions). Then, each partition should have its own set of lookups (essentially treating each partition as a separate stream in Jelly's terms). This strategy is useful in high-throughput scenarios.
 
-Note that Jelly by default also assumes that frames are delivered at least once. At-least-once delivery is good enough (as long as the order is kept), as lookup updates are idempotent – you may only need to de-duplicate the frames afterwards. At-most-once delivery requires you to make the frames independent of each other, such as with the IoT strategy above.
+Jelly also assumes that every frame is decoded exactly once. If your transport may deliver a frame more than once (at-least-once delivery), the consumer must drop the repeated frames **before** decoding them. For example, the producer can put a frame ID in the [frame metadata](specification/serialization.md#stream-frame-metadata), and the consumer can skip the IDs it has already seen.
+
+Decoding everything and removing duplicate statements afterwards is not enough. To save space, a lookup entry can leave out its identifier, which means "the one after the previous entry". If you decode such a frame twice, its entries are added again under new identifiers, and the consumer's lookup tables no longer match the producer's. The frames that follow may then fail to decode, or silently give you wrong IRIs. In an RDF Message Stream, a repeated frame can also repeat a message or add extra statements to it.
+
+If frames may be lost (at-most-once delivery), you have to make the frames independent of each other, such as with the IoT strategy above. In this case, the producer should also always write the identifiers of lookup entries explicitly, at least for the first entry of each lookup table in a frame.
 
 ## Delimited vs. non-delimited Jelly
 
