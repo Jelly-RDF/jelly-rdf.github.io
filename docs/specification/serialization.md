@@ -155,7 +155,7 @@ Implementations MAY choose to adopt a **non-standard** solution where the order 
 
     The main thing you will need to worry about is the state of the lookup tables. If you can, emit all lookup entries at the beginning of the stream. When using stream partitions (e.g., in Kafka), you should ensure that the lookup entries are emitted to each partition. Alternatively, you can transmit the lookup entries separately from the stream.
 
-    Because the [IRI inference state resets per column, per batch](#iris), a frame can be decoded using only the stream options and the state of the lookup tables. A producer that re-emits all the lookup entries it needs in **every** frame makes each frame decodable on its own, given the stream options. This costs space, allows for building a stream whose frames can be dropped or processed out of order.
+    Because the [IRI inference state resets per column, per batch](#iris), a frame can be decoded using only the stream options and the state of the lookup tables. A producer can make each frame decodable on its own, given the stream options, by re-emitting all the lookup entries the frame needs in **every** frame. In each frame, the first [packed entry](#packed-lookup-entries) of each lookup table must then have its `id` set explicitly, because an `id` of 0 depends on the entries in the previous frames. This costs space, but it allows for building a stream whose frames can be dropped or processed out of order.
 
 #### Stream frame metadata
 

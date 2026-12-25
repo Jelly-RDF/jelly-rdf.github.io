@@ -6,7 +6,7 @@ This document is accompanied by the [Jelly Protobuf reference](reference.md) and
 
 The following assumptions are used in this document:
 
-- This document uses the [specification for the Jelly serialization format](serialization.md).
+- This document uses the [specification for the Jelly-RDF serialization format](serialization.md). For streams with version tag 1 or 2 (Jelly-RDF 1.0.x and 1.1.x), the [Jelly-RDF 1.1 specification]({{ rdf_1_1_link() }}) is used instead – see [earlier versions](serialization.md#earlier-versions).
 - All strings in the mentioned Protobuf messages are assumed to be UTF-8 encoded.
 - Standard gRPC status codes are used, as defined in [gRPC documentation](https://grpc.github.io/grpc/core/md_doc_statuscodes.html).
 
@@ -44,7 +44,7 @@ Implementations SHOULD ensure backward compatibility. To achieve backward compat
 
 !!! note
 
-    The protocol is designed in such a way that you don't need to worry about backward compatibility. The only thing you need to do is to implement the latest version of the protocol, and you will automatically get backward compatibility with all previous versions (of the same MAJOR).
+    The RPCs have not changed since version 1.0.0, so clients and servers using different 1.x versions can always call each other. What has changed is the contents of the stream frames: Jelly-RDF 1.2 uses the column layout, while 1.0 and 1.1 use the row layout (see [earlier versions](serialization.md#earlier-versions)). A client that supports only Jelly-RDF 1.1 cannot read a 1.2 stream. It should request version tag 2, and the server then has to either respond with a stream in the row layout, or return an error – see [stream options handling](#stream-options-handling).
 
 ### Forward compatibility
 
@@ -81,32 +81,63 @@ Topics are identified with UTF-8 strings. The topic string MUST be valid UTF-8. 
 The client subscribes to a stream from the server with the `SubscribeRdf` RPC ([reference](reference.md#rdfstreamservice)). The RPC is initiated with an `RdfStreamSubscribe` message ([reference](reference.md#rdfstreamsubscribe)) from the client. The message includes two OPTIONAL fields:
 
 - `topic` (1) – the topic to subscribe to. The default is an empty string.
-- `options` (2) – the stream options ([`RdfStreamOptions`](reference.md#rdfstreamoptions)). The default is an empty message.
+- `requested_options` (2) – the stream options requested by the client ([`RdfStreamOptions`](reference.md#rdfstreamoptions)). If this field is not set, the client does not request any specific options.
 
 The server MUST respond with either a stream of [`RdfStreamFrame`](reference.md#rdfstreamframe) messages or an error.
 
 #### Stream options handling
 
-The client MAY request specific options for the stream it subscribes to. In that case, the client MUST include the `options` field in the `RdfStreamSubscribe` message. The server SHOULD respond with a stream that uses options that are compatible with the options requested by the client. If the server cannot respond with a stream that uses options that are compatible with the options requested by the client, the server MUST respond with the `INVALID_ARGUMENT` error.
+The client MAY request specific options for the stream it subscribes to. In that case, the client MUST include the `requested_options` field in the `RdfStreamSubscribe` message. The server SHOULD respond with a stream that uses options that are compatible with the options requested by the client. If the server cannot respond with a stream that uses options that are compatible with the options requested by the client, the server MUST respond with the `INVALID_ARGUMENT` error.
 
-The following rules are used to determine if the options are compatible. All rules MUST be satisfied for the options to be compatible.
+The following rules are used to determine if the options are compatible. All rules MUST be satisfied for the options to be compatible. In the table, `x` is the value requested by the client. A field that is not set has its default value.
 
 | Option | Client request | Server response |
 | --- | --- | --- |
 | `stream_name` | `x` | MAY be `x` |
 | `physical_type` | `x` | MUST be `x` |
 | `generalized_statements` | `x` | MUST be `x` or false |
-| `use_repeat` | `x` | MUST be `x` or false |
 | `rdf_star` | `x` | MUST be `x` or false |
+| `stream_type` | `x` | MUST be `x` |
+| `rdf_version` | `x` | see [below](#rdf-version-handling) |
 | `max_name_table_size` | `x` | MUST be <= `x` |
 | `max_prefix_table_size` | `x` | MUST be <= `x` |
 | `max_datatype_table_size` | `x` | MUST be <= `x` |
-| `logical_type` | `x` | MAY be `x` |
+| `logical_type` | `x` | MAY be `x`, see [below](#logical-stream-type-handling) |
 | `version` | `x` | MUST be <= `x` |
+
+The options in the server's response MUST also be valid for the version tag they declare. Some of the fields are used only in some versions:
+
+- `stream_type` and `rdf_version` are used only in streams with version tag 3 (Jelly-RDF 1.2.x).
+- `generalized_statements`, `rdf_star`, and `logical_type` are used only in streams with version tags 1 and 2 (Jelly-RDF 1.0.x and 1.1.x).
+
+If the server [restates the stream options](serialization.md#restating-the-stream-options) later in the stream, the restated options MUST be compatible with the options requested by the client, too.
+
+!!! note
+
+    `RDF_STREAM_TYPE_FLAT` is the default value of `stream_type`. A client that wants to receive a stream of RDF Messages in Jelly-RDF 1.2 must therefore explicitly request `RDF_STREAM_TYPE_MESSAGES`.
+
+!!! note
+
+    In Jelly-RDF 1.2, `max_name_table_size` must be at least 128. If a client requests a smaller name table, the server cannot respond with a Jelly-RDF 1.2 stream.
 
 !!! note
 
     The server should implement some limits for the stream options it supports, for example the maximum size of the name table. Otherwise, a client may request a name table that takes up all the server's memory.
+
+#### RDF version handling
+
+The `rdf_version` field is used only in Jelly-RDF 1.2 streams. If the server responds with a stream with version tag 3, the following rules apply:
+
+- If the client requested `RDF_VERSION_UNSPECIFIED` (the default), the server MAY respond with any `rdf_version`.
+- Otherwise, the `rdf_version` in the response MUST be the requested version or a lower one, and MUST NOT be `RDF_VERSION_UNSPECIFIED`. The order of the versions, from the lowest, is: `RDF_VERSION_1_1`, `RDF_VERSION_1_2_BASIC`, `RDF_VERSION_1_2`.
+
+!!! note
+
+    A stream with an unspecified RDF version may contain any RDF 1.2 term, including triple terms. This is why it is not a valid response to a client that requested, for example, `RDF_VERSION_1_1`.
+
+#### Logical stream type handling
+
+The `logical_type` field is used only in Jelly-RDF 1.0.x and 1.1.x. In Jelly-RDF 1.2, it was replaced by `stream_type`. This section applies only if both the request and the response have version tag 1 or 2.
 
 Logical stream type handling is entirely dependent on the server implementation:
 
@@ -121,9 +152,9 @@ Logical stream type handling is entirely dependent on the server implementation:
 
 ### Publishing a stream
 
-The client publishes a stream to the server with the `PublishRdf` RPC ([reference](reference.md#rdfstreamservice)). The RPC is initiated with a stream of [`RdfStreamFrame`](reference.md#rdfstreamframe) messages from the client. The stream MUST include at least one message. The first frame MUST include a row with the stream options as the first row. After the stream successfully completes, the server MUST respond with the `RdfStreamReceived` message ([reference](reference.md#rdfstreamreceived)).
+The client publishes a stream to the server with the `PublishRdf` RPC ([reference](reference.md#rdfstreamservice)). The RPC is initiated with a stream of [`RdfStreamFrame`](reference.md#rdfstreamframe) messages from the client. The stream MUST include at least one non-empty frame, and the first non-empty frame MUST include the [stream options](serialization.md#stream-options). After the stream successfully completes, the server MUST respond with the `RdfStreamReceived` message ([reference](reference.md#rdfstreamreceived)).
 
-If the server cannot handle the stream with the specified options, the server MUST respond with the `INVALID_ARGUMENT` error.
+If the server cannot handle the stream with the specified options, the server MUST respond with the `INVALID_ARGUMENT` error. This also applies to stream options that are [restated](serialization.md#restating-the-stream-options) later in the stream.
 
 ## Usage notes
 
@@ -141,7 +172,7 @@ These use cases can be implemented with the protocol as-is, or by extending the 
 
 *This section is not part of the specification.*
 
-The size of the stream frame is not limited by the protocol, nor by gRPC itself. However, many gRPC implementations have a limit on the size of the message at around 4 MB. It is recommended to use much smaller messages (e.g., 100 KB), which will also make it easier to serialize and deserialize the messages. For most use cases of [RDF graph/dataset streams]({{ stax_link( 'taxonomy/#concrete-stream-types-grouped' ) }}) (like IoT messaging), this should be sufficient. Otherwise, you will have to split the frames into smaller messages.
+The size of the stream frame is not limited by the protocol, nor by gRPC itself. However, many gRPC implementations have a limit on the size of the message at around 4 MB. It is recommended to use much smaller messages (e.g., 100 KB), which will also make it easier to serialize and deserialize the messages. In Jelly-RDF 1.2, you can pick any frame size you like, because frames are only a batching mechanism. A large RDF Message can be split across many frames (see [message boundaries](serialization.md#message-boundaries)).
 
 ### Long-running streams and keep-alive pings
 
