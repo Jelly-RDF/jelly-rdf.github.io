@@ -412,8 +412,6 @@ There are use cases where it's hard to guarantee strict ordering of messages, su
 
 Jelly also assumes that every frame is decoded exactly once. If your transport may deliver a frame more than once (at-least-once delivery), the consumer must drop the repeated frames **before** decoding them. For example, the producer can put a frame ID in the [frame metadata](specification/serialization.md#stream-frame-metadata), and the consumer can skip the IDs it has already seen.
 
-Decoding everything and removing duplicate statements afterwards is not enough. To save space, a lookup entry can leave out its identifier, which means "the one after the previous entry". If you decode such a frame twice, its entries are added again under new identifiers, and the consumer's lookup tables no longer match the producer's. The frames that follow may then fail to decode, or silently give you wrong IRIs. In an RDF Message Stream, a repeated frame can also repeat a message or add extra statements to it.
-
 If frames may be lost (at-most-once delivery), you have to make the frames independent of each other, such as with the IoT strategy above. In this case, the producer should also always write the identifiers of lookup entries explicitly, at least for the first entry of each lookup table in a frame.
 
 ## Delimited vs. non-delimited Jelly
