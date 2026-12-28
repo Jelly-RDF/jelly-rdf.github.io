@@ -2,4 +2,4 @@ Implementations SHOULD ensure backward compatibility. To achieve backward compat
 
 !!! note
 
-    The protocol is designed in such a way that you don't need to worry about backward compatibility. The only thing you need to do is to implement the latest version of the protocol, and you will automatically get backward compatibility with all previous versions (of the same MAJOR).
+    Implementing only the latest version of the protocol may not be enough to read streams written in earlier versions. A new MINOR version may store the data differently. For example, Jelly-RDF 1.2 uses a different frame layout than Jelly-RDF 1.0 and 1.1, so a consumer has to support both layouts to read all 1.x streams.
