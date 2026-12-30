@@ -2,6 +2,10 @@ site_name: Jelly
 site_description: Jelly is a high-performance RDF streaming protocol
 site_url: https://jelly-rdf.github.io/
 
+# Files only meant to be included in other pages. Don't publish them on their own.
+exclude_docs: |
+  includes/
+
 plugins:
   - search
   - include-markdown
